@@ -169,7 +169,28 @@ namespace vtil::optimizer
 			// For each memory state:
 			// -- TODO: Simplify memory state, merge if simplifies, discard if left as is.
 			//
+			// A partly overwritten value can leave a piece of an odd size, for which there is no str. Written
+			// with the next larger one it would also overwrite its neighbour, so it is split instead.
+			//
+			std::vector<std::pair<symbolic::pointer, symbolic::expression::reference>> memory_writes;
 			for ( auto& [k, v] : vm.memory_state )
+			{
+				bitcnt_t size = v.size();
+				if ( size == 8 || size == 16 || size == 32 || size == 64 || ( size & 7 ) )
+				{
+					memory_writes.emplace_back( k, v );
+					continue;
+				}
+				for ( bitcnt_t offset = 0; offset < size; )
+				{
+					bitcnt_t left = size - offset, piece = left >= 32 ? 32 : left >= 16 ? 16 : 8;
+					symbolic::expression::reference part = v >> offset;
+					part.resize( piece );
+					memory_writes.emplace_back( k + offset / 8, part );
+					offset += piece;
+				}
+			}
+			for ( auto& [k, v] : memory_writes )
 			{
 				v.simplify();
 				symbolic::expression v0 = symbolic::MEMORY( k, v.size() );

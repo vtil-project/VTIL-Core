@@ -186,6 +186,16 @@ namespace vtil::symbolic
 					update( false );
 					break;
 				}
+				// If we're zero-extending, the bits shifted out of the original size must stay lost:
+				//
+				if ( !signed_cast && new_size > value.size() )
+				{
+					uint64_t old_mask = math::fill( value.size() );
+					auto lhs_v = std::move( lhs );
+					auto rhs_v = std::move( rhs );
+					*this = ( lhs_v.resize( new_size, false ) << rhs_v ) & expression{ old_mask, new_size };
+					break;
+				}
 			case math::operator_id::shift_right:
 				// If we're zero-extending the result:
 				//
@@ -279,6 +289,15 @@ namespace vtil::symbolic
 			case math::operator_id::min_value:
 				if ( signed_cast )
 				{
+					// Sign extension does not distribute over operations that can wrap around at the original size.
+					//
+					if ( op == math::operator_id::multiply || op == math::operator_id::add ||
+						 op == math::operator_id::negate   || op == math::operator_id::subtract )
+					{
+						if ( no_explicit ) return *this;
+						*this = __cast( *this, new_size );
+						break;
+					}
 					if ( lhs ) lhs.resize( new_size, true );
 					rhs.resize( new_size, true );
 					update( false );
@@ -372,7 +391,7 @@ namespace vtil::symbolic
 			case math::operator_id::value_if:
 				if ( rhs.size() != new_size )
 				{
-					rhs.resize( new_size, false );
+					rhs.resize( new_size, signed_cast );
 					update( false );
 				}
 				break;
